@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
-# Hiperparameters 
+# Hyperparameters 
 batch_size = 32 # The number of independent sequences we will process in parallel 
 block_size = 8
 max_iter = 3000
@@ -11,7 +11,7 @@ learning_rate = 1e-2
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 eval_iters = 200
 #----------------------
-torch.maual_seed(1337)
+torch.manual_seed(1337)
 
 # Using the data provided by Andrej in their github repository
 # wget https://raw.githubusercontent.com/karpathy/char-rnn/master/data/tinyshakespeare/input.txt
@@ -98,16 +98,16 @@ optimizer = torch.optim.AdamW(model.parameters(), lr= learning_rate)
 for iter in range(max_iter):
     if iter % eval_interval == 0:
         losses = estimate_loss()
-        print(f'step {iter}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}')
+        print(f"step {iter}: train loss {losses['train']:.4f}, val loss {losses['val']:.4f}")
 
-        # Sample a batch of data
-        xb, yb = get_batch('train')
+    # Sample a batch of data
+    xb, yb = get_batch('train')
 
-        logits, loss = model(xb, yb)
-        optimizer.zero_grad(set_to_none = True)
+    logits, loss = model(xb, yb)
+    optimizer.zero_grad(set_to_none = True)
 
-        loss.backward()
-        optimizer.step()
+    loss.backward()
+    optimizer.step()
 
 
 # Generate from the model

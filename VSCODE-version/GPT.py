@@ -2,14 +2,23 @@ import torch
 import torch.nn as nn
 from torch.nn import functional as F
 
+#----------------------
 # Hyperparameters 
+#----------------------
 batch_size = 32 # The number of independent sequences we will process in parallel 
 block_size = 8
-max_iter = 3000
-eval_interval = 300
-learning_rate = 1e-2
+max_iter = 5000
+eval_interval = 500
+learning_rate = 1e-3
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 eval_iters = 200
+n_embd = 32
+n_head = 6
+n_layer = 6
+dropout = 0.2
+
+#----------------------
+# Read file and encoder/decoder def
 #----------------------
 torch.manual_seed(1337)
 
@@ -26,17 +35,19 @@ stoi = { ch:i for i, ch in enumerate(chars) }
 itos = { i:ch for i, ch in enumerate(chars) }
 encode = lambda s : [stoi[c] for c in s] # Take a string, output a list of integers
 decode = lambda l : ''.join([itos[i] for i in l]) # Make the inverse logic
-#----------------------
 
+#----------------------
 # Create the dataset
+#----------------------
 data = torch.tensor(encode(text), dtype = torch.long)
 # Split the dataset between train data and validation data
 n = int(0.9 * len(data))       # We will use 90% of the data to train the model and 10% to evaluate it
 train_data = data[:n]
 val_data = data[n:]
-#----------------------
 
+#----------------------
 # Data loading
+#----------------------
 def get_batch(split):
     # Generate a small batch of data of inputs x and targets y
     data = train_data if split == 'train' else val_data
@@ -59,17 +70,57 @@ def estimate_loss():
         out[split] = losses.mean()
     model.train()
     return out
+
 #----------------------
-
-# Simple the model
-class BigramLanguageModel(nn.Module):
-
-    def __init__(self, vocab_size):
+# Self attention
+#----------------------
+class Head(nn.Module):
+    """ one head of self-attention """
+    def __init__(self, head_size):
         super().__init__()
-        self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
+        self.key = nn.Linear(n_embd, head_size, bias= False)
+        self.query = nn.Linear(n_embd, head_size, bias= False)
+        self.value = nn.Linear(n_embd, head_size, bias= False)
+        self.register_buffer('tril', torch.tril(torch.ones(block_size, block_size)))
+        self.dropout = nn.Dropout(dropout)
+
+    def forward(self, x):
+        # Input of size(batch, time-step, channels)
+        # Output of size(batch, time-step, head-size)
+        B, T, C = x.shape
+        k = self.key(x)    #(B, T, hs)
+        q = self.query(x)  #(B, T, hs)
+        # Compute attention scores ("affinities")
+        wei = q @ k.transpose(-2, -1) * k.shape[-1] ** -0.5 #(B, T, hs) @ (B, hs, T) -> (B, T, T)
+        wei = wei.masked_fill(self.tril[:T, :T] == 0, float('-inf')) #(B, T, T)
+        wei = F.softmax(wei, dim= -1) #(B, T, T)
+        wei = self.dropout(wei)
+
+        # Perform the weighted aggregation of the values
+        v = self.value(x)
+        out = wei @ v #(B, T, T) @ (B, T, hs) -> (B, T, hs)
+        return out
+    
+#----------------------
+# Simple the model
+#----------------------
+class GPTLanguageModel(nn.Module):
+
+    def __init__(self):
+        super().__init__()
+        self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
+        self.position_embedding_table = nn.Embedding(block_size, n_embd)
+        self.sa_head = Head(n_embd)
+        self.lm_head = nn.Linear(n_embd, vocab_size)
 
     def forward(self, idx, targets=None):
-        logits = self.token_embedding_table(idx) 
+        B, T = idx.shape
+
+        tok_embd = self.token_embedding_table(idx) #(B, T, C)
+        pos_emb = self.position_embedding_table(torch.arange(T, device = device)) # (T, C)
+        x = tok_embd + pos_emb              # (B, T, C)
+        x = self.sa_head(x) 
+        logits = self.lm_head(x)            #(B, T, vocab_size)
 
         if targets is None:
             loss = None
@@ -83,14 +134,15 @@ class BigramLanguageModel(nn.Module):
 
     def generate(self, idx, max_new_tokens):
         for _ in range(max_new_tokens):
-            logits, loss = self(idx)
+            idx_cond = idx[:, -block_size:]
+            logits, loss = self(idx_cond)
             logits = logits[:, -1, :]
             probs = F.softmax(logits, dim= -1)
             idx_next = torch.multinomial(probs, num_samples= 1) 
             idx = torch.cat((idx, idx_next), dim= 1)
         return idx
 
-model = BigramLanguageModel(vocab_size)
+model = GPTLanguageModel()
 m = model.to(device)
 
 optimizer = torch.optim.AdamW(model.parameters(), lr= learning_rate)

@@ -100,7 +100,19 @@ class Head(nn.Module):
         v = self.value(x)
         out = wei @ v #(B, T, T) @ (B, T, hs) -> (B, T, hs)
         return out
-    
+
+#----------------------
+# Multi-Head attention
+#----------------------
+class MultiHeadAttention(nn.Module):
+    """ Multiple heads of self-attention in parallel """
+
+    def __init__(self, num_heads, head_size):
+        super().__init__()
+        self.heads = nn.ModuleList([Head(head_size) for _ in range(num_heads)])
+
+    def forward(self, x):
+        return torch.cat([h(x) for h in self.heads], dim= -1)
 #----------------------
 # Simple the model
 #----------------------
@@ -110,7 +122,7 @@ class GPTLanguageModel(nn.Module):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, n_embd)
         self.position_embedding_table = nn.Embedding(block_size, n_embd)
-        self.sa_head = Head(n_embd)
+        self.sa_head = MultiHeadAttention(4, n_embd // 4)
         self.lm_head = nn.Linear(n_embd, vocab_size)
 
     def forward(self, idx, targets=None):
@@ -161,7 +173,8 @@ for iter in range(max_iter):
     loss.backward()
     optimizer.step()
 
-
+#----------------------
 # Generate from the model
+#----------------------
 context =  torch.zeros((1, 1), dtype = torch.long, device = device)
 print(decode(m.generate(context, max_new_tokens = 500)[0].tolist()))

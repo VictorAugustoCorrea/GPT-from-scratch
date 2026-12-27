@@ -1,91 +1,85 @@
-# Character-Level Bigram Language Model on Tiny Shakespeare
+# Character-Level GPT From Scratch
 
-A PyTorch implementation of an autoregressive, character-level bigram language model trained on the **Tiny Shakespeare** corpus. Inspired by Andrej Karpathy's *Neural Networks: Zero to Hero* series, it provides a minimal baseline for studying autoregressive sequence modeling, decoding loops and token transition statistics.
+A small character-level language model implemented in PyTorch. The project trains a causal Transformer-style model on the Tiny Shakespeare dataset and generates text one character at a time.
 
-## Contents
+The repository includes two learning-oriented implementations:
 
-- [Overview](#overview)
-- [Model](#model)
-- [Tensor Shapes](#tensor-shapes)
-- [Loss Baselines](#loss-baselines)
-- [Getting Started](#getting-started)
-- [Dataset](#dataset)
-- [Limitations](#limitations)
-- [References](#references)
+- `GPT_Project.ipynb`: an interactive notebook that introduces the data pipeline and model components step by step.
+- `VSCODE-version/GPT.py`: a standalone Python script that trains the model and prints generated text.
+
+## Project Structure
+
+```text
+GPT-from-scratch/
+|-- GPT_Project.ipynb
+|-- README.md
+`-- VSCODE-version/
+    |-- GPT.py
+    `-- input.txt
+```
 
 ## Overview
+
+The model receives a sequence of character indices and predicts the next character after every position. The text is encoded from a 65-character vocabulary derived directly from `input.txt`.
 
 | Property | Value |
 |---|---|
 | Task | Next-character prediction |
-| Architecture | Single 65 × 65 lookup table |
+| Tokenization | Character-level |
 | Vocabulary size | 65 characters |
-| Trainable parameters | 4,225 (65 × 65) |
-| Context length used for prediction | 1 character |
-| Framework | PyTorch |
+| Context length | 8 characters |
+| Embedding dimension | 32 |
+| Attention heads | 4 |
+| Batch size | 32 |
+| Training iterations | 5,000 |
+| Optimizer | AdamW |
+| Learning rate | 1e-3 |
+| Device | CUDA when available, otherwise CPU |
 
 ## Model
 
-### Tokenization
+The implementation uses the following components:
 
-The corpus is modeled as a discrete sequence `(x₁, x₂, …, x_T)` with `xₜ ∈ V`, where `V` is the set of 65 unique characters (letters, punctuation, whitespace and a few other symbols).
+1. A character embedding table.
+2. A learned position embedding table.
+3. Causal self-attention with four heads.
+4. A position-wise feed-forward network.
+5. A linear language-model output head.
 
-### Formulation
-
-The model makes a first-order Markov assumption:
-
-```text
-P(x₁, …, x_T) = P(x₁) · ∏ P(xₜ | xₜ₋₁)      for t = 2, …, T
-```
-
-The conditional distribution is parameterized by a trainable table `W ∈ ℝ^(65×65)`. The row indexed by the previous character holds the logits for the next one:
+The forward pass has the tensor flow:
 
 ```text
-zₜ = W[xₜ₋₁, :]
-P(xₜ | xₜ₋₁) = softmax(zₜ)[xₜ]
+character indices
+  -> token embeddings
+  -> token embeddings + position embeddings
+  -> masked multi-head self-attention
+  -> feed-forward network
+  -> vocabulary logits
 ```
 
-### Generation
+For a given sequence, the model computes logits for every character position. During training, these logits are compared with the next character at each position using PyTorch cross-entropy loss.
 
-Text is sampled one character at a time: look up the logits for the last character, apply softmax, sample from the resulting distribution and append the result to the sequence.
+During generation, the model keeps only the most recent eight characters as context. It converts the final position's logits to probabilities, samples the next character with `torch.multinomial`, and appends the sampled character to the sequence.
 
-## Tensor Shapes
+## Dataset
 
-`B` is the batch size, `T` the block length and `C = |V| = 65`. Example values use `B = 4` and `T = 8`.
+The project uses the `Tiny Shakespeare` text stored in `VSCODE-version/input.txt`. It contains 1,115,394 characters and 65 unique characters.
 
-| Step | Operation | Output shape | Example |
-|---|---|---|---|
-| Inputs | `xb` | `(B, T)` | `(4, 8)` |
-| Targets | `yb` (inputs shifted by one) | `(B, T)` | `(4, 8)` |
-| Lookup | `logits = W[xb]` | `(B, T, C)` | `(4, 8, 65)` |
-| Flatten logits | `logits.view(B*T, C)` | `(B*T, C)` | `(32, 65)` |
-| Flatten targets | `yb.view(B*T)` | `(B*T,)` | `(32,)` |
-| Loss | `F.cross_entropy(logits, targets)` | scalar | |
+The data is split contiguously:
 
-The loss is the mean negative log-likelihood over the `N = B · T` positions:
+| Split | Share | Characters |
+|---|---|---|
+| Training | 90% | 1,003,854 |
+| Validation | 10% | 111,540 |
 
-```text
-L = -(1/N) · Σᵢ log( exp(z[i, yᵢ]) / Σⱼ exp(z[i, j]) )      for i = 1, …, N
-```
+Character mappings are created dynamically from the dataset. No external tokenizer or pretrained vocabulary is required.
 
-## Loss Baselines
-
-A model that assigns equal probability to every character has a loss of
-
-```text
-L_uniform = ln(65) ≈ 4.174
-```
-
-This is a reference point, not the loss to expect at initialization. It holds when all logits are equal, for example when `W` is initialized to zeros. PyTorch's `nn.Embedding` draws weights from `N(0, 1)` by default, which produces non-uniform, essentially arbitrary predictions and an initial loss typically around 4.7.
-
-A trained model should fall well below 4.17. Bigram models on this corpus usually plateau at roughly 2.5, the limit imposed by using only one character of context.
-
-## Getting Started
-
-### Requirements
+## Requirements
 
 - Python 3
 - PyTorch
+
+Install PyTorch in your environment:
 
 ```bash
 pip install torch
@@ -93,23 +87,46 @@ pip install torch
 
 Using a virtual environment is recommended.
 
-## Dataset
+## Running the Script
 
-The Tiny Shakespeare corpus contains 1,115,394 characters, split contiguously:
+Run the standalone implementation from the `VSCODE-version` directory so `input.txt` can be found:
 
-| Split | Share | Characters | Purpose |
-|---|---|---|---|
-| Training | 90% | 1,003,854 | Parameter optimization (SGD or Adam) |
-| Validation | 10% | 111,540 | Held-out evaluation to monitor overfitting |
+```bash
+cd VSCODE-version
+python GPT.py
+```
 
-## Limitations
+The script:
 
-- Predictions depend only on the immediately preceding character, so the model cannot capture words, syntax or long-range structure.
-- Generated text reflects local character frequencies and is not expected to be coherent.
+1. Loads `input.txt`.
+2. Builds character-to-index mappings.
+3. Creates randomized training and validation batches.
+4. Trains the model for 5,000 iterations.
+5. Evaluates the model every 500 iterations.
+6. Generates 500 characters from a zero-character context.
 
-Natural extensions include larger context windows, positional embeddings and self-attention.
+## Training Behavior
+
+The script uses:
+
+- 32 independent sequences per batch.
+- 8-character input sequences.
+- 200 batches per split for each loss estimate.
+- AdamW optimization.
+- `torch.manual_seed(1337)` for deterministic setup.
+- Automatic CUDA selection when available.
+
+Training and validation loss are printed at the start and every 500 iterations.
+
+## Notes and Limitations
+
+- This is an educational implementation rather than a pretrained or production language model.
+- Generated text is sampled probabilistically, so output varies even with the same setup.
+- The script does not save model checkpoints or support resuming training.
+- The implementation is character-level and the context window is only eight characters.
+- The notebook and standalone script contain closely related implementations, but they are not identical in every configuration or generated output.
 
 ## References
 
-- Karpathy, A. *Neural Networks: Zero to Hero*. Relevant lecture: [Let's build GPT: from scratch, in code, spelled out](https://www.youtube.com/watch?v=kCc8FmEb1nY).
-- Shannon, C. E. (1948). *A Mathematical Theory of Communication*. Bell System Technical Journal, 27.
+- Andrej Karpathy, [Let's build GPT: from scratch, in code, spelled out](https://www.youtube.com/watch?v=kCc8FmEb1nY).
+- Andrej Karpathy's character-level Tiny Shakespeare dataset.

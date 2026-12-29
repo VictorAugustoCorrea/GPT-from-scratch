@@ -1,78 +1,117 @@
-# Character-Level GPT From Scratch
+# GPT Implemented from Scratch
 
-A small character-level language model implemented in PyTorch. The project trains a causal Transformer-style model on the Tiny Shakespeare dataset and generates text one character at a time.
+This project implements a character-level GPT in PyTorch and trains it on the Tiny Shakespeare corpus. The model receives a sequence of characters and learns to predict the next character.
 
-The repository includes two learning-oriented implementations:
-
-- `GPT_Project.ipynb`: an interactive notebook that introduces the data pipeline and model components step by step.
-- `VSCODE-version/GPT.py`: a standalone Python script that trains the model and prints generated text.
-
-## Project Structure
-
-```text
-GPT-from-scratch/
-|-- GPT_Project.ipynb
-|-- README.md
-`-- VSCODE-version/
-    |-- GPT.py
-    `-- input.txt
-```
+The goal of this repository is **educational**: to study the data pipeline, embeddings, causal multi-head attention, Transformer blocks, training, and text generation in practice.
 
 ## Overview
 
-The model receives a sequence of character indices and predicts the next character after every position. The text is encoded from a 65-character vocabulary derived directly from `input.txt`.
+The repository includes two learning-oriented implementations:
+
+- `ColabNotebook.ipynb`: an interactive notebook that introduces the data pipeline and model components step by step.
+- `src/GPT.py`: the final standalone Python implementation that trains the model and generates text.
+
+The model receives character indices and predicts the next character after every position:
 
 | Property | Value |
 |---|---|
 | Task | Next-character prediction |
 | Tokenization | Character-level |
 | Vocabulary size | 65 characters |
-| Context length | 8 characters |
-| Embedding dimension | 32 |
-| Attention heads | 4 |
-| Batch size | 32 |
-| Training iterations | 5,000 |
-| Optimizer | AdamW |
-| Learning rate | 1e-3 |
+| Dataset | Tiny Shakespeare |
 | Device | CUDA when available, otherwise CPU |
 
-## Model
+## Important: Scope of This Version
 
-The implementation uses the following components:
+This version **does not implement all of the components originally presented in the _Attention Is All You Need_ paper**. It uses a **decoder-only** model for autoregressive character prediction, inspired by GPT:
 
-1. A character embedding table.
-2. A learned position embedding table.
-3. Causal self-attention with four heads.
-4. A position-wise feed-forward network.
-5. A linear language-model output head.
+- It does not include the encoder or the complete encoder-decoder architecture.
+- It uses **learned** positional embeddings instead of sinusoidal positional encodings.
+- It uses ReLU in the feed-forward network.
+- It uses LayerNorm, dropout, and causal masking, but does not reproduce every architectural and training detail from the paper.
+- It does not include a BPE or SentencePiece tokenizer: the vocabulary is built directly from the characters in the dataset.
+- It does not include distributed training, mixed precision, checkpoints, or training resumption in the current implementation.
 
-The forward pass has the tensor flow:
+The **batch size, context length, embedding size, and model size** in this version were chosen with consideration for the machine used to run the project, which **does not have a GPU**. These values provide a balance between practical experimentation and feasibility on CPU. They could be increased on a machine with a GPU or more memory.
+
+## Project Structure
+
+```text
+GPT-from-scratch/
+|-- README.md
+|-- ColabNotebook.ipynb
+`-- src/
+    |-- GPT.py
+    `-- input.txt
+```
+
+- `src/GPT.py`: final, executable Python implementation.
+- `src/input.txt`: Tiny Shakespeare corpus used for training.
+- `ColabNotebook.ipynb`: interactive notebook containing study and experimentation steps.
+
+## Final Implementation Configuration
+
+The configuration used in `src/GPT.py` is:
+
+| Property | Value |
+|---|---:|
+| Model type | Decoder Transformer |
+| Tokenization | Character-level |
+| Vocabulary size | 65 characters |
+| Context length (`block_size`) | 128 characters |
+| Embedding size (`n_embd`) | 96 |
+| Attention heads (`n_head`) | 6 |
+| Transformer blocks (`n_layer`) | 6 |
+| Sequences per batch (`batch_size`) | 64 |
+| Training iterations (`max_iter`) | 20,000 |
+| Evaluation interval | 500 iterations |
+| Loss estimation iterations | 200 per split |
+| Dropout | 0.2 |
+| Optimizer | AdamW |
+| Learning rate | 3e-6 |
+| Device | CUDA when available; otherwise CPU |
+| Generated characters | 500 |
+
+These values are smaller or more resource-efficient than those used by large Transformer models, making the experiment feasible on limited hardware, especially on a machine without a GPU.
+
+## How the Model Works
+
+The implementation follows this main data flow:
 
 ```text
 character indices
-  -> token embeddings
-  -> token embeddings + position embeddings
-  -> masked multi-head self-attention
-  -> feed-forward network
-  -> vocabulary logits
+  -> character embeddings
+  -> character embeddings + learned positional embeddings
+  -> 6 Transformer blocks
+  -> final normalization
+  -> linear output head
+  -> logits for 65 characters
 ```
 
-For a given sequence, the model computes logits for every character position. During training, these logits are compared with the next character at each position using PyTorch cross-entropy loss.
+Each block performs:
 
-During generation, the model keeps only the most recent eight characters as context. It converts the final position's logits to probabilities, samples the next character with `torch.multinomial`, and appends the sampled character to the sequence.
+1. Layer normalization.
+2. Causal multi-head attention.
+3. Residual connection.
+4. Feed-forward network with 4x expansion.
+5. Another residual connection.
+
+Attention uses six independent heads in parallel. Each position can only attend to previous positions or itself, preventing the model from seeing future tokens during training.
+
+During generation, the context is limited to the latest 128 characters. The model converts the logits for the final position into probabilities and samples the next character with `torch.multinomial`.
 
 ## Dataset
 
-The project uses the `Tiny Shakespeare` text stored in `VSCODE-version/input.txt`. It contains 1,115,394 characters and 65 unique characters.
+The project uses the Tiny Shakespeare text provided in Andrej Karpathy's dataset.
 
-The data is split contiguously:
+| Item | Value |
+|---|---:|
+| Total characters | 1,115,394 |
+| Unique characters | 65 |
+| Training data | 90% (1,003,854 characters) |
+| Validation data | 10% (111,540 characters) |
 
-| Split | Share | Characters |
-|---|---|---|
-| Training | 90% | 1,003,854 |
-| Validation | 10% | 111,540 |
-
-Character mappings are created dynamically from the dataset. No external tokenizer or pretrained vocabulary is required.
+The vocabulary is created dynamically from the characters present in `src/input.txt`. There is no external vocabulary or pretrained tokenizer.
 
 ## Requirements
 
@@ -87,46 +126,50 @@ pip install torch
 
 Using a virtual environment is recommended.
 
-## Running the Script
+## Running the Project
 
-Run the standalone implementation from the `VSCODE-version` directory so `input.txt` can be found:
+Enter the `src` directory because the script opens `input.txt` using a relative path:
 
 ```bash
-cd VSCODE-version
+cd GPT-from-scratch/src
 python GPT.py
 ```
 
-The script:
+During execution, the script:
 
-1. Loads `input.txt`.
-2. Builds character-to-index mappings.
-3. Creates randomized training and validation batches.
-4. Trains the model for 5,000 iterations.
-5. Evaluates the model every 500 iterations.
-6. Generates 500 characters from a zero-character context.
+1. Reads `input.txt`.
+2. Creates character-to-index mappings.
+3. Splits the data into training and validation sets.
+4. Trains the model for 20,000 iterations.
+5. Calculates and prints training and validation losses every 500 iterations.
+6. Generates a 500-character sample.
 
 ## Training Behavior
 
-The script uses:
+The standalone script uses:
 
-- 32 independent sequences per batch.
-- 8-character input sequences.
+- 64 independent sequences per batch.
+- 128-character input sequences.
 - 200 batches per split for each loss estimate.
-- AdamW optimization.
+- AdamW optimization with a learning rate of `3e-6`.
 - `torch.manual_seed(1337)` for deterministic setup.
-- Automatic CUDA selection when available.
+- automatic CUDA selection when a compatible GPU is available.
 
-Training and validation loss are printed at the start and every 500 iterations.
+Training and validation losses are printed at the start and every 500 iterations. The data split is contiguous: the first 90% is used for training and the final 10% is used for validation.
 
-## Notes and Limitations
+## Limitations
 
-- This is an educational implementation rather than a pretrained or production language model.
-- Generated text is sampled probabilistically, so output varies even with the same setup.
-- The script does not save model checkpoints or support resuming training.
-- The implementation is character-level and the context window is only eight characters.
-- The notebook and standalone script contain closely related implementations, but they are not identical in every configuration or generated output.
+- Educational implementation, not a pretrained GPT model.
+- Character-level text training.
+- Context limited to 128 characters.
+- Probabilistic output that may vary between runs.
+- Model and batch sizes constrained by the memory available on a machine without a GPU.
+- Does not save weights or checkpoints.
+- Does not provide a graphical interface or API.
+- The notebook is didactic and may contain configurations or steps that differ from the final implementation in `src/GPT.py`.
 
 ## References
 
-- Andrej Karpathy, [Let's build GPT: from scratch, in code, spelled out](https://www.youtube.com/watch?v=kCc8FmEb1nY).
-- Andrej Karpathy's character-level Tiny Shakespeare dataset.
+- Vaswani et al., [Attention Is All You Need](https://arxiv.org/abs/1706.03762)
+- Andrej Karpathy, [Let's build GPT: from scratch, in code, spelled out](https://www.youtube.com/watch?v=kCc8FmEb1nY)
+- Andrej Karpathy, [Tiny Shakespeare dataset](https://github.com/karpathy/char-rnn/blob/master/data/tinyshakespeare/input.txt)
